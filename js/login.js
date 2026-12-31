@@ -13,6 +13,22 @@ async function hasModeratorAccess(user) {
   return moderatorDoc.exists() && moderatorDoc.data().active === true;
 }
 
+function readableError(error) {
+  const code = error?.code || "";
+  const messages = {
+    "auth/invalid-email": "Неверный формат email. Проверьте адрес.",
+    "auth/user-not-found": "Пользователь с таким email не найден в этом проекте Firebase.",
+    "auth/wrong-password": "Неправильный пароль. Проверьте пароль или задайте новый в Firebase Authentication.",
+    "auth/invalid-credential": "Firebase не принял email или пароль. Проверьте их в Authentication → Users и убедитесь, что выбран проект vanovich667smp.",
+    "auth/operation-not-allowed": "В Firebase не включён способ входа Email/Password. Включите его в Authentication → Sign-in method.",
+    "auth/too-many-requests": "Слишком много попыток входа. Подождите немного и попробуйте позже.",
+    "auth/network-request-failed": "Не удалось связаться с Firebase. Проверьте интернет и попробуйте снова.",
+    "auth/user-disabled": "Этот аккаунт отключён в Firebase Authentication.",
+    "permission-denied": "Вход выполнен, но Firestore запретил проверить права. Проверьте документ moderators и опубликованные Firestore Rules."
+  };
+  return messages[code] || `Ошибка Firebase: ${code || error?.message || "неизвестная ошибка"}. Откройте Console браузера для подробностей.`;
+}
+
 onAuthStateChanged(auth, async (user) => {
   if (!user) return;
   try {
@@ -20,11 +36,11 @@ onAuthStateChanged(auth, async (user) => {
       window.location.replace("pages/support.html");
     } else {
       await signOut(auth);
-      message.textContent = "У этой учётной записи нет доступа к панели.";
+      message.textContent = "Вход выполнен, но у этой учётной записи нет прав модератора. Проверьте документ moderators с UID пользователя и полем active: true.";
     }
   } catch (error) {
-    console.error(error);
-    message.textContent = "Не удалось проверить права доступа. Проверь настройки Firebase.";
+    console.error("Moderator access check failed:", error);
+    message.textContent = readableError(error);
   }
 });
 
@@ -35,19 +51,18 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   button.textContent = "Проверка…";
   try {
-    const email = form.email.value.trim();
-    const password = form.password.value;
+    const email = form.elements.namedItem("email").value.trim();
+    const password = form.elements.namedItem("password").value;
     const credential = await signInWithEmailAndPassword(auth, email, password);
     if (!(await hasModeratorAccess(credential.user))) {
       await signOut(auth);
-      throw new Error("NO_MODERATOR_ACCESS");
+      message.textContent = "Вход выполнен, но у этой учётной записи нет прав модератора. Проверьте документ moderators с UID пользователя и полем active: true.";
+      return;
     }
     window.location.href = "pages/support.html";
   } catch (error) {
     console.error("Moderator sign-in failed:", error);
-    message.textContent = error.message === "NO_MODERATOR_ACCESS"
-      ? "Вход выполнен, но этой учётной записи не выданы права модератора."
-      : "Не удалось войти. Проверьте email и пароль.";
+    message.textContent = readableError(error);
   } finally {
     button.disabled = false;
     button.textContent = "Войти";
